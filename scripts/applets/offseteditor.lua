@@ -30,7 +30,7 @@ function OffsetEditorApplet:setActor(actor)
     self.current_actor = actor
     self.current_actor_id = actor.id
     self.default_sprite = actor:getDefaultSprite() or actor:getDefault()
-    local sprite_choices = Utils.copy(actor.offsets)
+    local sprite_choices = TableUtils.copy(actor.offsets)
     self.current_sprite = next(sprite_choices) or self.default_sprite
     if sprite_choices[self.default_sprite .. "/down"] then
         self.current_sprite = self.default_sprite .. "/down"
@@ -47,8 +47,11 @@ function OffsetEditorApplet:getActorTextures()
     local actor_sprite_path = (self.current_actor):getSpritePath()
     local base_texture_path = actor_sprite_path.."/"..self.default_sprite
     local base_texture = (Assets.getFramesOrTexture(base_texture_path) or Assets.getFramesOrTexture(base_texture_path.."/down") or Assets.getFramesOrTexture(actor_sprite_path) or Assets.getFramesOrTexture("party/kris/icon/spare"))[1]
+
     local current_texture_path = actor_sprite_path.."/"..self.current_sprite
-    local current_texture = (Assets.getFramesOrTexture(current_texture_path) or Assets.getFramesOrTexture(current_texture_path.."/down") or Assets.getFramesOrTexture("party/kris/icon/spare"))[1]
+    local frames = Assets.getFramesOrTexture(current_texture_path) or Assets.getFramesOrTexture(current_texture_path.."/down") or Assets.getFramesOrTexture("party/kris/icon/spare")
+    self.texture_frame = MathUtils.wrapIndex((self.texture_frame or 1), #frames)
+    local current_texture = frames[self.texture_frame]
     return base_texture, current_texture
 end
 
@@ -82,6 +85,7 @@ function OffsetEditorApplet:show()
             end
             if (imgui.Selectable_Bool(label, is_selected or is_reference)) then
                 self.current_sprite = sprite_id
+                self.texture_frame = 1
             end
             if imgui.IsItemClicked(imgui.ImGuiMouseButton_Right) then
                 self.default_sprite = sprite_id
@@ -125,15 +129,26 @@ function OffsetEditorApplet:show()
             self.current_actor.offsets[self.current_sprite][1] = math.floor(self.current_actor.offsets[self.current_sprite][1]) + 0.5
             self.current_actor.offsets[self.current_sprite][2] = math.floor(self.current_actor.offsets[self.current_sprite][2]) + 0.5
         end
-        local offset = floorvec(imgui.ImVec2_Float(self.current_actor:getOffset(self.default_sprite))) * self.scale_factor
-        draw_list:AddImage(imgui.love.TextureRef(base_texture), floorvec(offset + topleft), floorvec(offset + topleft + (imgui.ImVec2_Float(base_texture:getDimensions())*self.scale_factor)), nil, nil, imgui.color(.5,.5,.5,0.5))
+        local a = { self.current_actor:getOffset(self.default_sprite.."/down") }
+        if not a or #a == 0 then a = { self.current_actor:getOffset(self.default_sprite) } end
+
+        local offset = floorvec(imgui.ImVec2_Float(unpack(a))) * self.scale_factor
+        draw_list:AddImage(imgui.love.TextureRef(base_texture), floorvec(offset + topleft), floorvec(offset + topleft + (imgui.ImVec2_Float(base_texture:getDimensions()) * self.scale_factor)), nil, nil, imgui.color(0.5, 0.5, 0.5, 0.5))
         offset = floorvec(imgui.ImVec2_Float(self.current_actor:getOffset(self.current_sprite))) * self.scale_factor
-        draw_list:AddImage(imgui.love.TextureRef(current_texture), floorvec(offset + topleft), floorvec(offset + topleft + (imgui.ImVec2_Float(current_texture:getDimensions())*self.scale_factor)), nil, nil, imgui.color(1,1,1,0.8))
+        draw_list:AddImage(imgui.love.TextureRef(current_texture), floorvec(offset + topleft), floorvec(offset + topleft + (imgui.ImVec2_Float(current_texture:getDimensions()) * self.scale_factor)), nil, nil, imgui.color(1, 1, 1, 0.8))
         draw_list:AddRect(topleft, bottomright, imgui.GetColorU32_Col(imgui.ImGuiCol_PlotLines, 0.25), nil, nil, 1)
         -- draw_list:AddCallback
     end
     imgui.EndChild();
-    if (imgui.Button("Revert")) then end
+    if (imgui.Button("< Previous frame")) then
+        self.texture_frame = (self.texture_frame or 1) - 1
+    end
+    imgui.SameLine();
+    imgui.Text(" " .. StringUtils.pad(tostring(self.texture_frame or 1), 2))
+    imgui.SameLine();
+    if (imgui.Button("Next frame >")) then
+        self.texture_frame = (self.texture_frame or 1) + 1
+    end
     imgui.SameLine();
     if (imgui.Button("Copy code")) then
         local offset_code = "self.offsets = {\n"
@@ -229,7 +244,6 @@ function OffsetEditorApplet:saveOffsets()
                 break
             end
             if string.find(line, entry_pattern) then
-                
                 local _,_, prefix, name, x, y = string.find(line, entry_pattern)
                 addEntry({ type = "offset", prefix = prefix, name = name, x = tonumber(x), y = tonumber(y) })
             else
@@ -257,7 +271,7 @@ function OffsetEditorApplet:saveOffsets()
         end
     end
 
-    for offsetid, offset in pairs(offsets) do
+    for _, offset in pairs(offsets) do
         table.insert(data, {type = "offset", x = offset[1], y = offset[2], prefix = lineprefix})
     end
 
